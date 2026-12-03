@@ -226,7 +226,7 @@ fun HomeScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
-    /** 0 Edit, 1 Projects, 2 Me. */
+    /** 0 Edit, 1 AI, 2 Projects, 3 Templates, 4 Me. */
     var tab by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
     /** Projects ticked in Select; null when not selecting. */
@@ -239,7 +239,7 @@ fun HomeScreen(
     var purging by remember { mutableStateOf<ProjectSummary?>(null) }
 
     // the Projects tab, however it is reached, takes the mark of the project just edited off
-    LaunchedEffect(tab) { if (tab == 1) JustEdited.path = null }
+    LaunchedEffect(tab) { if (tab == 2) JustEdited.path = null }
 
     // a project opened here is the one the Projects tab shows on coming back
     fun edit(path: String, incoming: List<Uri>, then: String?) {
@@ -379,10 +379,11 @@ fun HomeScreen(
                             }
                         },
                         onOpen = { edit(it.path, emptyList(), null) },
-                        onAllProjects = { tab = 1 },
-                        onSearch = { tab = 1; searching = true },
+                        onAllProjects = { tab = 2 },
+                        onSearch = { tab = 2; searching = true },
                     )
-                    1 -> ProjectsTab(
+                    1 -> AIStudioTab(onBack = { tab = 0 })
+                    2 -> ProjectsTab(
                         projects = projects,
                         searching = searching,
                         onSearching = { searching = it },
@@ -396,11 +397,12 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
+                    3 -> TemplatesTab(onBack = { tab = 0 })
+                    4 -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
                 }
             }
             val picked = managing
-            if (picked != null && tab == 1) {
+            if (picked != null && tab == 2) {
                 SelectBar(
                     all = picked.size == projects.orEmpty().size,
                     count = picked.size,
@@ -896,6 +898,48 @@ private fun ProjectsTab(
     }
 }
 
+/** Minimal placeholder for the future AI Studio area. */
+@Composable
+private fun AIStudioTab(onBack: () -> Unit) {
+    Page("AI Studio", onBack) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Glyph(LucideIcons.Sparkles, Home.Ink, size = 32.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("AI Studio", style = ink(22f, FontWeight.Bold))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "AI tools will be available here in a future update.",
+                style = ink(14f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            )
+        }
+    }
+}
+
+/** Minimal placeholder for the future Templates area. */
+@Composable
+private fun TemplatesTab(onBack: () -> Unit) {
+    Page("Templates", onBack) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Glyph(LucideIcons.LayoutTemplate, Home.Ink, size = 32.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("Templates", style = ink(22f, FontWeight.Bold))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Templates will be available here in a future update.",
+                style = ink(14f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            )
+        }
+    }
+}
+
 /** Whether [p] was made as a photo (Edit photo, Smart lighting, a collage of photos). */
 private fun isPhoto(p: ProjectSummary) = java.io.File(p.path, io.github.artcraftandroid.capcraft.ui.editor.PHOTO_MARK).exists()
 
@@ -996,8 +1040,10 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth().height(58.dp)) {
             listOf(
                 Triple("Edit", LucideIcons.Scissors, 0),
-                Triple("Projects", LucideIcons.Folder, 1),
-                Triple("Me", LucideIcons.UserRound, 2),
+                Triple("AI", LucideIcons.Sparkles, 1),
+                Triple("Projects", LucideIcons.Folder, 2),
+                Triple("Templates", LucideIcons.LayoutTemplate, 3),
+                Triple("Me", LucideIcons.UserRound, 4),
             ).forEach { (label, icon, i) ->
                 val on = tab == i
                 Column(
@@ -1006,9 +1052,9 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
                     verticalArrangement = Arrangement.Center,
                 ) {
                     when {
-                        i == 1 && on -> Glyph(MaterialIcons.FolderFill, Home.Ink, size = 25.dp)
+                        i == 2 && on -> Glyph(MaterialIcons.FolderFill, Home.Ink, size = 25.dp)
                         i == 0 && on -> Glyph(MaterialIcons.ContentCut, Home.Ink, size = 24.dp)
-                        i == 1 && cover != null -> Image(
+                        i == 2 && cover != null -> Image(
                             cover.asImageBitmap(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
