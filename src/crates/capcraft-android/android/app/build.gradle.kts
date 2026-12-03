@@ -277,6 +277,8 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            // Keep this feature-build APK installable alongside the original CapCraft app.
+            applicationIdSuffix = ".feature"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
