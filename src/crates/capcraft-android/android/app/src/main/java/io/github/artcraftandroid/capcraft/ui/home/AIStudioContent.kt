@@ -48,8 +48,13 @@ import io.github.artcraftandroid.capcraft.ai.ScriptProviderException
 import io.github.artcraftandroid.capcraft.ai.ScriptRequest
 import io.github.artcraftandroid.capcraft.ai.UnconfiguredMediaGenerationProvider
 import io.github.artcraftandroid.capcraft.ai.planScenesFromScript
+import io.github.artcraftandroid.capcraft.core.SpeechModel
+import io.github.artcraftandroid.capcraft.core.captionModels
+import io.github.artcraftandroid.capcraft.core.voiceModels
 import io.github.artcraftandroid.capcraft.ui.Palette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal data class AIStudioPreset(
     val title: String,
@@ -108,6 +113,8 @@ internal fun AIStudioContent(
     var notice by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf(false) }
     var openingProject by remember { mutableStateOf(false) }
+    var localModels by remember { mutableStateOf<List<SpeechModel>>(emptyList()) }
+    var modelStatus by remember { mutableStateOf("Checking local speech models…") }
 
     DisposableEffect(jobs) {
         onDispose { jobs.close() }
@@ -122,6 +129,21 @@ internal fun AIStudioContent(
             style = preset.style
             preview = false
             onPresetApplied()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val result = withContext(Dispatchers.IO) { runCatching { captionModels() + voiceModels() } }
+        result.onSuccess { models ->
+            localModels = models
+            val installed = models.count { it.downloaded }
+            modelStatus = if (models.isEmpty()) {
+                "No local speech models are available yet."
+            } else {
+                "$installed of ${models.size} local speech models installed. Models are downloaded only from the editor when you choose one."
+            }
+        }.onFailure {
+            modelStatus = "Local speech model status is unavailable until the editing engine is initialized."
         }
     }
 
@@ -232,6 +254,24 @@ internal fun AIStudioContent(
             val mediaStatus = UnconfiguredMediaGenerationProvider.status
             Text(mediaStatus.message, color = studioMuted, fontSize = 12.sp)
             Text(mediaStatus.capabilities.costDisclosure, color = studioMuted, fontSize = 11.sp)
+        }
+        SectionCard("Local speech models") {
+            Text(modelStatus, color = studioMuted, fontSize = 12.sp)
+            if (localModels.isNotEmpty()) {
+                localModels.groupBy { it.family }.forEach { (family, models) ->
+                    val ready = models.count { it.downloaded }
+                    Text(
+                        "${family.replaceFirstChar { it.uppercase() }} · $ready/${models.size} ready",
+                        color = if (ready > 0) Palette.Accent else studioMuted,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            Text(
+                "Whisper models provide on-device transcription and captions. Voice models provide on-device TTS. Model size and download controls remain in the existing editor workflow.",
+                color = studioMuted,
+                fontSize = 11.sp,
+            )
         }
 
         SectionCard("Editable script") {
