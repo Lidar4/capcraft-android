@@ -1,6 +1,7 @@
 package io.github.artcraftandroid.capcraft.ai
 
 import java.io.File
+import java.util.Properties
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,10 +85,12 @@ class ScriptGenerationTest {
         AiProjectStore.save(directory, request, "শুরুটা", "শুরুটা\n\nপ্রথম দৃশ্য", scenes)
 
         assertEquals("শুরুটা\n\nপ্রথম দৃশ্য", AiProjectStore.readScript(directory))
-        val plan = File(directory, AiProjectStore.PLAN_FILE).readText(Charsets.UTF_8)
-        assertTrue(plan.contains("sceneCount=1"))
-        assertTrue(plan.contains("aspectRatio=9:16"))
-        assertTrue(plan.contains("transition=Dissolve"))
+        val plan = Properties().apply {
+            File(directory, AiProjectStore.PLAN_FILE).inputStream().use { load(it) }
+        }
+        assertEquals("1", plan.getProperty("sceneCount"))
+        assertEquals("9:16", plan.getProperty("aspectRatio"))
+        assertEquals("Dissolve", plan.getProperty("scene.1.transition"))
         assertTrue(File(directory, AiProjectStore.SCRIPT_FILE).isFile)
     }
 }
