@@ -5,6 +5,7 @@ on:
     branches:
       - feat/ai-templates-navigation
       - feat/ai-video-studio
+      - manus/ai-video-studio-completion
   workflow_dispatch:
 
 permissions:
@@ -15,6 +16,7 @@ env:
   CARGO_INCREMENTAL: 0
   GGML_NATIVE: "OFF"
   NDK_VERSION: 29.0.14206865
+  FFMPEG_VERSION: 8.1
 
 jobs:
   apk:
@@ -27,16 +29,62 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev pkg-config libssl-dev ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev libasound2-dev
+
+      - name: Verify Java and Gradle
+        run: |
+          test -n "$JAVA_HOME"
+          echo "JAVA_HOME=$JAVA_HOME"
+          java -version
+          javac -version
+          cd src/crates/capcraft-android/android
+          ./gradlew --version
 
       - name: Install Rust
         working-directory: src
         run: |
           rustup toolchain install
           rustup target add aarch64-linux-android
+
+      - name: FFmpeg 8.1 for host Rust tests (cached)
+        id: ffmpeg-host
+        uses: actions/cache/restore@v4
+        with:
+          path: src/vendor/ffmpeg/host
+          key: ffmpeg-host-${{ runner.os }}-${{ runner.arch }}-${{ env.FFMPEG_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+
+      - name: Build host FFmpeg 8.1
+        if: steps.ffmpeg-host.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ffmpeg-host"
+          mkdir -p "$work/source" "$work/build"
+          curl -fL --retry 5 --retry-all-errors -o "$work/ffmpeg-$FFMPEG_VERSION.tar.gz" "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n$FFMPEG_VERSION"
+          tar -xzf "$work/ffmpeg-$FFMPEG_VERSION.tar.gz" -C "$work/source"
+          src=$(find "$work/source" -mindepth 1 -maxdepth 1 -type d | head -1)
+          cd "$work/build"
+          "$src/configure" --prefix="$GITHUB_WORKSPACE/src/vendor/ffmpeg/host" --enable-shared --disable-static --enable-pic --disable-programs --disable-doc --disable-debug --disable-autodetect
+          make -j"$(nproc)"
+          make install
+
+      - name: Save host FFmpeg cache
+        if: steps.ffmpeg-host.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src/vendor/ffmpeg/host
+          key: ffmpeg-host-${{ runner.os }}-${{ runner.arch }}-${{ env.FFMPEG_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
+
+      - name: Rust formatting and unit tests
+        working-directory: src
+        env:
+          FFMPEG_DIR: ${{ github.workspace }}/src/vendor/ffmpeg/host
+          LD_LIBRARY_PATH: ${{ github.workspace }}/src/vendor/ffmpeg/host/lib
+        run: |
+          cargo +1.93.1 fmt --all -- --check
+          cargo +1.93.1 test -p concat-speech -p capcraft-android
 
       - name: Install cargo-ndk and Android NDK
         run: |

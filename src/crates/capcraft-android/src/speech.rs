@@ -9,15 +9,15 @@
 
 use std::sync::{Arc, OnceLock};
 
-use concat_project::model::{ClipKind, TextStyle};
 use concat_project::Command;
+use concat_project::model::{ClipKind, TextStyle};
 use concat_speech::transcribe::TranscribeRequest;
 use concat_speech::tts::SpeakRequest;
 use concat_speech::{DownloadProgress, JobStage, Speech, Transcriber};
 
 use crate::lanes::RowKind;
 use crate::session::MobileSession;
-use crate::{context, MobileError};
+use crate::{MobileError, context};
 
 fn transcriber() -> &'static Transcriber {
     static ONE: OnceLock<Transcriber> = OnceLock::new();

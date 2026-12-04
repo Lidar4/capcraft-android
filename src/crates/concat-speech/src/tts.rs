@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use concat_host::{projects, AppDirs, SingleFlight};
+use concat_host::{AppDirs, SingleFlight, projects};
 use serde::{Deserialize, Serialize};
 use sherpa_onnx::{
     GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig,
@@ -1421,9 +1421,11 @@ mod tests {
         // The stock Chatterbox voice is Pocket's long recording by another
         // name; Pocket's one-second one is not offered to it.
         assert_eq!(CHATTERBOX_VOICES[0].2, POCKET_VOICES[0].2);
-        assert!(!CHATTERBOX_VOICES
-            .iter()
-            .any(|(_, _, file)| *file == POCKET_VOICES[1].2));
+        assert!(
+            !CHATTERBOX_VOICES
+                .iter()
+                .any(|(_, _, file)| *file == POCKET_VOICES[1].2)
+        );
         assert_eq!(voice_name(999), None);
         for model in KNOWN_MODELS {
             assert!(known(model.id).is_some());
