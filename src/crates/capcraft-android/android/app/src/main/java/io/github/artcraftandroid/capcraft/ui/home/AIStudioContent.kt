@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.capcraft.ai.AiJobKind
+import io.github.artcraftandroid.capcraft.ai.AiJobManager
 import io.github.artcraftandroid.capcraft.ai.GatewayScriptGenerationProvider
 import io.github.artcraftandroid.capcraft.ai.SceneDraft
 import io.github.artcraftandroid.capcraft.ai.ScriptDraft
@@ -89,6 +92,7 @@ internal fun AIStudioContent(
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("ai_script_gateway", 0) }
     val scope = rememberCoroutineScope()
+    val jobs = remember { AiJobManager() }
     var topic by remember { mutableStateOf("") }
     var language by remember { mutableStateOf(ScriptLanguage.ENGLISH) }
     var duration by remember { mutableStateOf(30) }
@@ -104,6 +108,10 @@ internal fun AIStudioContent(
     var notice by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf(false) }
     var openingProject by remember { mutableStateOf(false) }
+
+    DisposableEffect(jobs) {
+        onDispose { jobs.close() }
+    }
 
     LaunchedEffect(preset) {
         if (preset != null) {
@@ -192,7 +200,12 @@ internal fun AIStudioContent(
             generating = true
             scope.launch {
                 try {
-                    val draft: ScriptDraft = provider.generate(request)
+                    val draft: ScriptDraft = jobs.submit(AiJobKind.SCRIPT, timeoutMillis = 75_000) {
+                        progress(0f, "Contacting gateway")
+                        val result = provider.generate(request)
+                        progress(1f, "Script received")
+                        result
+                    }.await()
                     hook = draft.hook
                     scenes = draft.scenes
                     script = draft.narrationText()
