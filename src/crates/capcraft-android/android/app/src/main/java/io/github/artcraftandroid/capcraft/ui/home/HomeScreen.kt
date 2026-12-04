@@ -938,7 +938,7 @@ private fun AIStudioTab(
     onPresetApplied: () -> Unit,
     onOpenProject: (ScriptRequest, String, String, List<SceneDraft>, (Boolean) -> Unit) -> Unit,
 ) {
-    Page("AI Studio", onBack) { AIStudioContent(preset, onPresetApplied, onOpenProject) }
+    Page("AI Studio", onBack) { ChatStudioContent(preset, onPresetApplied, onOpenProject) }
 }
 
 @Composable
