@@ -72,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.ProjectSummary
 import io.github.artcraftandroid.capcraft.core.createProject
+import io.github.artcraftandroid.capcraft.ai.AiProjectStore
+import io.github.artcraftandroid.capcraft.ai.SceneDraft
+import io.github.artcraftandroid.capcraft.ai.ScriptRequest
 import io.github.artcraftandroid.capcraft.core.deleteProject
 import io.github.artcraftandroid.capcraft.core.listTrash
 import io.github.artcraftandroid.capcraft.core.restoreProject
@@ -228,6 +231,7 @@ fun HomeScreen(
     var about by remember { mutableStateOf(false) }
     /** 0 Edit, 1 AI, 2 Projects, 3 Templates, 4 Me. */
     var tab by remember { mutableIntStateOf(0) }
+    var selectedStudioPreset by remember { mutableStateOf<AIStudioPreset?>(null) }
     var searching by remember { mutableStateOf(false) }
     /** Projects ticked in Select; null when not selecting. */
     var managing by remember { mutableStateOf<Set<String>?>(null) }
@@ -312,6 +316,27 @@ fun HomeScreen(
             startProject(uris, then)
         }
     fun newVideo() = pick(io.github.artcraftandroid.capcraft.ui.common.MediaKinds.BOTH)
+    fun createAiProject(request: ScriptRequest, hook: String, script: String, scenes: List<SceneDraft>, onFinished: (Boolean) -> Unit) {
+        scope.launch {
+            runCatching {
+                withContext(Threads.commands) {
+                    val existing = projects ?: runCatching { listProjects() }.getOrDefault(emptyList())
+                    val width = if (request.aspectRatio == "16:9") 1920u else 1080u
+                    val height = if (request.aspectRatio == "16:9") 1080u else 1920u
+                    val project = createProject(newProjectName(existing), width, height, 30u)
+                    AiProjectStore.save(java.io.File(project.path), request, hook, script, scenes)
+                    project
+                }
+            }.onSuccess {
+                refresh++
+                edit(it.path, emptyList(), "record")
+                onFinished(true)
+            }.onFailure {
+                message = it.userMessage
+                onFinished(false)
+            }
+        }
+    }
     fun shortcut(id: String, videoOnly: Boolean) {
         tool = id
         pick(if (videoOnly) io.github.artcraftandroid.capcraft.ui.common.MediaKinds.VIDEO else io.github.artcraftandroid.capcraft.ui.common.MediaKinds.BOTH)
@@ -382,7 +407,12 @@ fun HomeScreen(
                         onAllProjects = { tab = 2 },
                         onSearch = { tab = 2; searching = true },
                     )
-                    1 -> AIStudioTab(onBack = { tab = 0 })
+                    1 -> AIStudioTab(
+                        onBack = { tab = 0 },
+                        preset = selectedStudioPreset,
+                        onPresetApplied = { selectedStudioPreset = null },
+                        onOpenProject = ::createAiProject,
+                    )
                     2 -> ProjectsTab(
                         projects = projects,
                         searching = searching,
@@ -397,7 +427,10 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    3 -> TemplatesTab(onBack = { tab = 0 })
+                    3 -> TemplatesTab(onBack = { tab = 0 }) { preset ->
+                        selectedStudioPreset = preset
+                        tab = 1
+                    }
                     4 -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
                 }
             }
@@ -898,44 +931,33 @@ private fun ProjectsTab(
     }
 }
 
-/** Minimal placeholder for the future AI Studio area. */
 @Composable
-private fun AIStudioTab(onBack: () -> Unit) {
-    Page("AI Studio", onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Glyph(LucideIcons.Sparkles, Home.Ink, size = 32.dp)
-            Spacer(Modifier.height(16.dp))
-            Text("AI Studio", style = ink(22f, FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "AI tools will be available here in a future update.",
-                style = ink(14f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            )
-        }
-    }
+private fun AIStudioTab(
+    onBack: () -> Unit,
+    preset: AIStudioPreset?,
+    onPresetApplied: () -> Unit,
+    onOpenProject: (ScriptRequest, String, String, List<SceneDraft>, (Boolean) -> Unit) -> Unit,
+) {
+    Page("AI Studio", onBack) { AIStudioContent(preset, onPresetApplied, onOpenProject) }
 }
 
-/** Minimal placeholder for the future Templates area. */
 @Composable
-private fun TemplatesTab(onBack: () -> Unit) {
+private fun TemplatesTab(onBack: () -> Unit, onChoose: (AIStudioPreset) -> Unit) {
     Page("Templates", onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Glyph(LucideIcons.LayoutTemplate, Home.Ink, size = 32.dp)
-            Spacer(Modifier.height(16.dp))
-            Text("Templates", style = ink(22f, FontWeight.Bold))
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Templates will be available here in a future update.",
-                style = ink(14f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            )
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Start from a storyboard preset", style = ink(20f, FontWeight.Bold))
+            Text("Choose a preset to fill the AI Studio brief. Presets are editable plans, not generated media.", style = ink(13f, color = Home.Muted))
+            AI_STUDIO_PRESETS.forEach { preset ->
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Tile)
+                        .clickable { onChoose(preset) }.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(preset.title, style = ink(16f, FontWeight.SemiBold))
+                    Text("${preset.style} · ${preset.durationSeconds}s · ${preset.aspectRatio} · ${preset.language.label}", style = ink(12f, color = Home.Muted))
+                    Text("Topic starter: ${preset.topic}", style = ink(12f, color = Home.Muted))
+                }
+            }
         }
     }
 }

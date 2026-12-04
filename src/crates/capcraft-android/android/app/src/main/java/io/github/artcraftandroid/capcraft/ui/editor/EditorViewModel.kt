@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import io.github.artcraftandroid.capcraft.ai.AiProjectStore
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.RowKind
@@ -178,6 +179,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val s = opened.getOrThrow()
             session = s
             timeline = withContext(Threads.commands) { s.view() }
+            prompter = AiProjectStore.readScript(java.io.File(path))
             // a photo project opened again exports a picture, as it did when it was made
             if (java.io.File(path, PHOTO_MARK).exists()) {
                 photoTab = true
@@ -185,7 +187,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 exportGif = false
             }
             when {
-                incoming.isEmpty() -> {}
+                incoming.isEmpty() -> openTool(then)
                 then == "collage" -> startCollage(incoming)
                 then == "autocut" -> startAutoCut(incoming)
                 else -> addToMain(incoming, atEnd = true) { openTool(then) }
