@@ -48,6 +48,7 @@ import io.github.artcraftandroid.capcraft.ai.GatewayScriptGenerationProvider
 import io.github.artcraftandroid.capcraft.ai.ScriptProviderException
 import io.github.artcraftandroid.capcraft.ai.ScriptRequest
 import io.github.artcraftandroid.capcraft.ai.append
+import io.github.artcraftandroid.capcraft.ai.isSecureGatewayUrl
 import io.github.artcraftandroid.capcraft.ui.Palette
 import kotlinx.coroutines.launch
 
@@ -71,6 +72,8 @@ internal fun ChatStudioContent(
     var attachment by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var endpoint by remember { mutableStateOf(prefs.getString("endpoint", "").orEmpty()) }
+    var model by remember { mutableStateOf(prefs.getString("model", "").orEmpty()) }
 
     LaunchedEffect(preset) {
         if (preset != null) {
@@ -144,6 +147,21 @@ internal fun ChatStudioContent(
             Text("AI Studio chat", color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             ChatButton("New") { conversation = store.create(); draft = "" }
         }
+        ChatField("HTTPS gateway URL", endpoint, { endpoint = it.take(500) }, "https://your-server.example/v1/chat/completions")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            ChatField("Gateway model", model, { model = it.take(120) }, "Model name", Modifier.weight(1f))
+            ChatButton("Save") {
+                if (endpoint.isBlank() && model.isBlank()) {
+                    prefs.edit().remove("endpoint").remove("model").apply()
+                    status = "Gateway settings cleared."
+                } else if (!isSecureGatewayUrl(endpoint) || model.isBlank()) {
+                    status = "Use an HTTPS gateway URL and model name. Credentials stay on the gateway."
+                } else {
+                    prefs.edit().putString("endpoint", endpoint.trim()).putString("model", model.trim()).apply()
+                    status = "Gateway settings saved."
+                }
+            }
+        }
         if (conversations.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 conversations.take(4).forEach { old -> ChatButton(old.title.take(16)) { conversation = old } }
@@ -191,5 +209,25 @@ private fun ChatBubble(role: ChatRole, text: String, attachment: String? = null)
 private fun ChatButton(label: String, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.Accent).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
         Text(label, color = Palette.OnAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun ChatField(label: String, value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = chatMuted, fontSize = 10.sp)
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Palette.Text, fontSize = 12.sp),
+            cursorBrush = SolidColor(Palette.Accent),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(8.dp)).background(chatCard).padding(horizontal = 9.dp, vertical = 9.dp)) {
+                    if (value.isBlank()) Text(hint, color = chatMuted, fontSize = 11.sp)
+                    inner()
+                }
+            },
+        )
     }
 }
