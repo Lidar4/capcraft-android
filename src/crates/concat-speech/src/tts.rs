@@ -41,7 +41,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use concat_host::{AppDirs, SingleFlight, projects};
+use concat_host::{projects, AppDirs, SingleFlight};
 use serde::{Deserialize, Serialize};
 use sherpa_onnx::{
     GenerationConfig, OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig,
@@ -74,6 +74,28 @@ pub fn family_of(id: &str) -> Family {
     } else {
         Family::Kokoro
     }
+}
+
+/// Validates text against the language coverage of the model bundles we
+/// actually ship. Kokoro's frontend covers English and Chinese; Pocket is
+/// English. Bengali is rejected until a converted Piper VITS bundle is
+/// distributed and verified.
+pub fn text_supported_by_model(id: &str, text: &str) -> Result<(), String> {
+    known(id).ok_or_else(|| format!("unknown model {id}"))?;
+    if text
+        .chars()
+        .any(|character| ('\u{0980}'..='\u{09ff}').contains(&character))
+    {
+        return Err(format!("model {id} does not support Bengali text"));
+    }
+    if family_of(id) == Family::Pocket
+        && text
+            .chars()
+            .any(|character| ('\u{4e00}'..='\u{9fff}').contains(&character))
+    {
+        return Err(format!("model {id} does not support Chinese text"));
+    }
+    Ok(())
 }
 
 /// One downloadable bundle. Sizes are approximate, for progress bars when
@@ -752,6 +774,7 @@ impl Speech {
             return Err("nothing to say: the text is empty".to_owned());
         }
         let family = family_of(&request.model_id);
+        text_supported_by_model(&request.model_id, text)?;
         log::info!(
             "tts: {} reading {} characters with voice {} ({}), speed {:.2}, pauses {:?}, steps {:?}{}",
             request.model_id,
@@ -1398,11 +1421,9 @@ mod tests {
         // The stock Chatterbox voice is Pocket's long recording by another
         // name; Pocket's one-second one is not offered to it.
         assert_eq!(CHATTERBOX_VOICES[0].2, POCKET_VOICES[0].2);
-        assert!(
-            !CHATTERBOX_VOICES
-                .iter()
-                .any(|(_, _, file)| *file == POCKET_VOICES[1].2)
-        );
+        assert!(!CHATTERBOX_VOICES
+            .iter()
+            .any(|(_, _, file)| *file == POCKET_VOICES[1].2));
         assert_eq!(voice_name(999), None);
         for model in KNOWN_MODELS {
             assert!(known(model.id).is_some());
@@ -1508,6 +1529,18 @@ mod tests {
             );
             assert!(!rest.is_empty());
         }
+    }
+
+    #[test]
+    fn model_language_coverage_is_explicit_and_conservative() {
+        assert!(text_supported_by_model("kokoro-int8-multi-lang-v1_0", "Hello world").is_ok());
+        assert!(text_supported_by_model("kokoro-int8-multi-lang-v1_0", "你好").is_ok());
+        assert!(text_supported_by_model(POCKET_ID, "Hello").is_ok());
+        assert!(text_supported_by_model(POCKET_ID, "你好").is_err());
+        let bengali = "এটি বাংলা লেখা";
+        assert!(text_supported_by_model("kokoro-int8-multi-lang-v1_0", bengali).is_err());
+        assert!(text_supported_by_model(POCKET_ID, bengali).is_err());
+        assert!(text_supported_by_model("missing-model", "Hello").is_err());
     }
 
     #[test]

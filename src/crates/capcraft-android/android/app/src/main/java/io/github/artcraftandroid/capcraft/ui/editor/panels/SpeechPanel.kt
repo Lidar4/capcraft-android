@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.capcraft.ui.editor.panels
 
+import android.media.MediaPlayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +41,7 @@ import io.github.artcraftandroid.capcraft.core.Voice
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
 import io.github.artcraftandroid.capcraft.core.captionModels
 import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
+import io.github.artcraftandroid.capcraft.core.lastGeneratedSpeechPath
 import io.github.artcraftandroid.capcraft.core.voiceModels
 import io.github.artcraftandroid.capcraft.core.voices
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -76,6 +78,9 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
     var replace by remember { mutableStateOf(true) }
     // with no title to read, the words are typed here (text to audio)
     var words by remember { mutableStateOf("") }
+    var generatedPath by remember { mutableStateOf<String?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    val player = remember { MediaPlayer() }
 
     LaunchedEffect(refresh) {
         withContext(Threads.thumbnails) {
@@ -102,7 +107,12 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
             voiceList = v
         }
     }
-    DisposableEffect(Unit) { onDispose { if (job is Job.Running) runCatching { cancelSpeech() } } }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (job is Job.Running) runCatching { cancelSpeech() }
+            runCatching { player.release() }
+        }
+    }
 
     val listener = remember {
         object : SpeechListener {
@@ -124,8 +134,9 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     job = Job.Idle
                     if (result != null) {
                         vm.applyView(result)
-                        vm.panel = null
+                        if (captions) vm.panel = null
                         vm.message = if (captions) "Captions added" else "Speech added"
+                        if (!captions) generatedPath = runCatching { lastGeneratedSpeechPath() }.getOrNull()
                     } else {
                         refresh++
                     }
@@ -143,7 +154,9 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
 
     val chosen = models.getOrNull(model)
     val typed = !captions && clipId == null
-    PanelFrame(if (captions) "Auto captions" else if (typed) "Text to audio" else "Text to speech", vm, tall = true) {
+    val bengaliText = !captions && words.any { it in '\u0980'..'\u09FF' }
+    val bengaliUnsupported = bengaliText && chosen != null
+    PanelFrame(if (captions) "Auto captions" else "Voice Studio", vm, tall = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (typed) {
                 androidx.compose.foundation.text.BasicTextField(
@@ -160,6 +173,13 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     modifier = Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A)).padding(12.dp),
                 )
                 Spacer(Modifier.height(12.dp))
+                if (bengaliUnsupported) {
+                    Text(
+                        "Bengali is not supported by the installed Kokoro/Pocket models. Piper bn_BD-google-medium needs a converted sherpa-onnx VITS bundle and is not shipped yet; generation is disabled instead of producing incorrect speech.",
+                        style = Type.Tiny.copy(color = Color(0xFFFFB74D)),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
             Text(if (captions) "Spoken language" else "Voice model", style = Type.Small)
             Spacer(Modifier.height(8.dp))
@@ -214,7 +234,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     Box(
                         Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp))
                             .background(if (m == null || (!captions && ready && voice == null)) Palette.Card else Palette.Accent)
-                            .clickable(enabled = m != null) {
+                            .clickable(enabled = m != null && !bengaliUnsupported) {
                                 val target = m ?: return@clickable
                                 if (!target.downloaded) {
                                     job = Job.Running("Downloading", 0f)
@@ -242,12 +262,34 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                                 }
                             },
                         contentAlignment = Alignment.Center,
-                    ) { Text(label, style = Type.BodyStrong.copy(color = if (m == null) Palette.TextSecondary else Palette.OnAccent)) }
+                    ) { Text(label, style = Type.BodyStrong.copy(color = if (m == null || bengaliUnsupported) Palette.TextSecondary else Palette.OnAccent)) }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Runs on this phone. The model is downloaded once.",
+                        "Runs on this phone. The generated WAV is saved under project audio/ and inserted as an editable timeline clip.",
                         style = Type.Tiny,
                     )
+                    generatedPath?.let { path ->
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            if (playing) "Stop preview" else "Preview generated voice",
+                            style = Type.BodyStrong,
+                            modifier = Modifier.clickable {
+                                if (playing) {
+                                    runCatching { player.stop() }
+                                    playing = false
+                                } else {
+                                    runCatching {
+                                        player.reset()
+                                        player.setDataSource(path)
+                                        player.setOnPreparedListener { it.start(); playing = true }
+                                        player.setOnCompletionListener { playing = false }
+                                        player.setOnErrorListener { _, _, _ -> playing = false; true }
+                                        player.prepareAsync()
+                                    }.onFailure { playing = false }
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

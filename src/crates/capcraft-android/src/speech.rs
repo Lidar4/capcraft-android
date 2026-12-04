@@ -9,15 +9,15 @@
 
 use std::sync::{Arc, OnceLock};
 
-use concat_project::Command;
 use concat_project::model::{ClipKind, TextStyle};
+use concat_project::Command;
 use concat_speech::transcribe::TranscribeRequest;
 use concat_speech::tts::SpeakRequest;
 use concat_speech::{DownloadProgress, JobStage, Speech, Transcriber};
 
 use crate::lanes::RowKind;
 use crate::session::MobileSession;
-use crate::{MobileError, context};
+use crate::{context, MobileError};
 
 fn transcriber() -> &'static Transcriber {
     static ONE: OnceLock<Transcriber> = OnceLock::new();
@@ -27,6 +27,22 @@ fn transcriber() -> &'static Transcriber {
 fn speech() -> &'static Speech {
     static ONE: OnceLock<Speech> = OnceLock::new();
     ONE.get_or_init(Speech::new)
+}
+
+fn last_generated_speech() -> &'static std::sync::Mutex<Option<String>> {
+    static LAST: OnceLock<std::sync::Mutex<Option<String>>> = OnceLock::new();
+    LAST.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+/// Returns the project WAV produced by the latest successful text-to-speech
+/// job. The file has already been imported into the open project's timeline
+/// before the listener receives `on_done`.
+#[uniffi::export]
+pub fn last_generated_speech_path() -> Option<String> {
+    last_generated_speech()
+        .lock()
+        .ok()
+        .and_then(|path| path.clone())
 }
 
 /// What a long speech job reports.
@@ -568,16 +584,27 @@ fn speak_onto(
             let spoken = match result {
                 Ok(spoken) => spoken,
                 Err(message) => {
+                    if let Ok(mut path) = last_generated_speech().lock() {
+                        *path = None;
+                    }
                     listener.on_failed(message);
                     return;
                 }
             };
+            if let Ok(mut path) = last_generated_speech().lock() {
+                *path = Some(spoken.path.clone());
+            }
             let placed = session
                 .import(spoken.path)
                 .and_then(|media| session.add_audio(media.id, crate::micros(start)));
             match placed {
                 Ok(view) => listener.on_done(Some(view)),
-                Err(error) => listener.on_failed(error.to_string()),
+                Err(error) => {
+                    if let Ok(mut path) = last_generated_speech().lock() {
+                        *path = None;
+                    }
+                    listener.on_failed(error.to_string())
+                }
             }
         })
         .map_err(|error| MobileError::Failed(format!("could not start: {error}")))?;
